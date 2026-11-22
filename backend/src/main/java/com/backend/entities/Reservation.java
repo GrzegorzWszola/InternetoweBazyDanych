@@ -60,4 +60,11 @@ public class Reservation {
 
     @Column(name = "return_note", columnDefinition = "TEXT")
     private String returnNote;
+
+    // F10: long-term (semester / grant) reservation and its justification
+    @Column(name = "long_term", nullable = false)
+    private boolean longTerm = false;
+
+    @Column(columnDefinition = "TEXT")
+    private String purpose;
 }

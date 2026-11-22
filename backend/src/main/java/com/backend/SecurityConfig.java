@@ -62,6 +62,9 @@ public class SecurityConfig {
                 ).permitAll()
                 // Public auth endpoints
                 .requestMatchers("/api/auth/**").permitAll()
+                // Error page: ResponseStatusException is forwarded to /error; without this every
+                // 400/404/409 reached the client as an empty 403
+                .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

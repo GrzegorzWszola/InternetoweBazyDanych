@@ -34,8 +34,14 @@ CREATE TABLE equipment_item (
     serial_number    VARCHAR(100) NOT NULL UNIQUE,
     inventory_number VARCHAR(100) NOT NULL UNIQUE,
     status           VARCHAR(20)  NOT NULL DEFAULT 'AVAILABLE',
+    -- current physical condition of this particular unit (wear and tear),
+    -- as opposed to equipment_model.specs, which describes the model's specification
+    condition        VARCHAR(20)  NOT NULL DEFAULT 'GOOD',
+    condition_details JSONB,
     CONSTRAINT chk_equipment_status
-        CHECK (status IN ('AVAILABLE', 'IN_SERVICE', 'RETIRED'))
+        CHECK (status IN ('AVAILABLE', 'IN_SERVICE', 'RETIRED')),
+    CONSTRAINT chk_equipment_condition
+        CHECK (condition IN ('NEW', 'GOOD', 'WORN', 'DAMAGED'))
 );
 
 CREATE TABLE app_user (
@@ -62,7 +68,12 @@ CREATE TABLE reservation (
     returned_at TIMESTAMP,
     issue_note  TEXT,
     return_note TEXT,
+    -- F10: long-term (semester / grant) reservation, only for employees (clearance_level >= ADVANCED);
+    -- standard reservations are limited to 14 days, long-term ones to 180 days (checked in ReservationService)
+    long_term   BOOLEAN     NOT NULL DEFAULT FALSE,
+    purpose     TEXT,
     CONSTRAINT chk_reservation_dates CHECK (end_date >= start_date),
+    CONSTRAINT chk_reservation_long_term_purpose CHECK (NOT long_term OR purpose IS NOT NULL),
     CONSTRAINT chk_reservation_status
         CHECK (status IN ('PENDING', 'APPROVED', 'ISSUED', 'RETURNED'))
 );
@@ -78,6 +89,8 @@ CREATE TABLE reservation_archive (
     created_at  TIMESTAMP   NOT NULL,
     archived_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reason      TEXT,
+    long_term   BOOLEAN     NOT NULL DEFAULT FALSE,
+    purpose     TEXT,
     CONSTRAINT chk_archive_final_status
         CHECK (final_status IN ('CANCELLED', 'REJECTED'))
 );
@@ -111,19 +124,44 @@ INSERT INTO hazard_class (name, required_level, safety_instructions) VALUES
 -- initial users (password: 'password123')
 INSERT INTO app_user (first_name, last_name, email, password_hash, role, clearance_level) VALUES
     ('Admin', 'User', 'admin@example.com', '$2a$12$BHIhTdm5Arn/LDYhQMa9K.h.0xoPIoJfwuZnY/NFa4kFrPgaXkfEi', 'ADMIN', 'SPECIALIST'),
-    ('Jan', 'Kowalski', 'user@example.com', '$2a$12$BHIhTdm5Arn/LDYhQMa9K.h.0xoPIoJfwuZnY/NFa4kFrPgaXkfEi', 'USER', 'ADVANCED');
+    ('Jan', 'Kowalski', 'user@example.com', '$2a$12$BHIhTdm5Arn/LDYhQMa9K.h.0xoPIoJfwuZnY/NFa4kFrPgaXkfEi', 'USER', 'ADVANCED'),
+    -- student: lowest clearance, cannot borrow specialist equipment nor make long-term reservations
+    ('Anna', 'Nowak', 'student@example.com', '$2a$12$BHIhTdm5Arn/LDYhQMa9K.h.0xoPIoJfwuZnY/NFa4kFrPgaXkfEi', 'USER', 'BASIC');
 
 -- initial equipment (models & items)
 -- Equipment 1: Laptop
 INSERT INTO equipment_model (category_id, department_id, hazard_class_id, name, description, is_consumable, specs) VALUES
     (1, 1, NULL, 'Dell XPS 15 9530', 'High-performance laptop for developers and researchers', FALSE, '{"ram": "32GB", "cpu": "Intel i7-13700H", "storage": "1TB SSD"}');
 
-INSERT INTO equipment_item (model_id, serial_number, inventory_number, status) VALUES
-    (1, 'SN-DELL-9530-001', 'INV-2024-0001', 'AVAILABLE');
+INSERT INTO equipment_item (model_id, serial_number, inventory_number, status, condition, condition_details) VALUES
+    (1, 'SN-DELL-9530-001', 'INV-2024-0001', 'AVAILABLE', 'GOOD',
+        '{"obudowa": "lekkie rysy na pokrywie", "bateria": "87% pojemnosci", "ekran": "bez uszkodzen"}'),
+    (1, 'SN-DELL-9530-002', 'INV-2024-0003', 'AVAILABLE', 'NEW',
+        '{"obudowa": "bez uszkodzen", "bateria": "100% pojemnosci"}');
 
 -- Equipment 2: Laboratory Laser
 INSERT INTO equipment_model (category_id, department_id, hazard_class_id, name, description, is_consumable, specs) VALUES
     (4, 2, 1, 'Helium-Neon Research Laser 632.8nm', 'Precision optical laboratory laser for interferometry and optics labs', FALSE, '{"wavelength": "632.8nm", "power": "5mW", "beam_diameter": "0.8mm"}');
 
-INSERT INTO equipment_item (model_id, serial_number, inventory_number, status) VALUES
-    (2, 'SN-HENE-LSR-882', 'INV-2024-0002', 'AVAILABLE');
+INSERT INTO equipment_item (model_id, serial_number, inventory_number, status, condition, condition_details) VALUES
+    (2, 'SN-HENE-LSR-882', 'INV-2024-0002', 'AVAILABLE', 'WORN',
+        '{"zrodlo": "ok. 6000 h pracy", "obudowa": "otarcia przy mocowaniu"}');
+
+-- Equipment 3: specialist equipment (F9) - requires SPECIALIST clearance (hazard class 'High Voltage')
+INSERT INTO equipment_model (category_id, department_id, hazard_class_id, name, description, is_consumable, specs) VALUES
+    (4, 2, 2, 'High Voltage Power Supply 30 kV', 'Laboratory high voltage DC power supply for discharge and plasma experiments', FALSE, '{"max_voltage": "30kV", "max_current": "10mA", "polarity": "positive"}');
+
+INSERT INTO equipment_item (model_id, serial_number, inventory_number, status, condition, condition_details) VALUES
+    (3, 'SN-HVPS-30K-001', 'INV-2024-0004', 'AVAILABLE', 'GOOD',
+        '{"obudowa": "bez uszkodzen", "przewody": "komplet, atest 2026"}');
+
+-- Demo loans for the overdue returns report (F11). Dates are relative to the day the database is created,
+-- so after every reset (docker compose down -v) there is one overdue loan and one loan in progress.
+-- Jan: laptop INV-2024-0001 issued 12 days ago, should have been returned 5 days ago -> overdue
+INSERT INTO reservation (user_id, item_id, start_date, end_date, status, created_at, issued_at, issue_note) VALUES
+    (2, 1, CURRENT_DATE - 12, CURRENT_DATE - 5, 'ISSUED',
+        CURRENT_TIMESTAMP - INTERVAL '14 days', CURRENT_TIMESTAMP - INTERVAL '12 days', 'Wydano z ladowarka');
+-- Anna: laptop INV-2024-0003 issued 2 days ago, to be returned in 3 days -> not overdue yet
+INSERT INTO reservation (user_id, item_id, start_date, end_date, status, created_at, issued_at, issue_note) VALUES
+    (3, 2, CURRENT_DATE - 2, CURRENT_DATE + 3, 'ISSUED',
+        CURRENT_TIMESTAMP - INTERVAL '4 days', CURRENT_TIMESTAMP - INTERVAL '2 days', 'Wydano z torba');

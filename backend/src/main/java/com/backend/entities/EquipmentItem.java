@@ -1,5 +1,10 @@
 package com.backend.entities;
 
+import java.util.Map;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -38,4 +43,14 @@ public class EquipmentItem {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private EquipmentStatus status = EquipmentStatus.AVAILABLE;
+
+    /** Current physical condition of this unit (scratches, battery, damage). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "condition", nullable = false, length = 20)
+    private ItemCondition condition = ItemCondition.GOOD;
+
+    /** Wear details of this unit, e.g. {"obudowa": "lekkie rysy", "bateria": "87%"}. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "condition_details", columnDefinition = "jsonb")
+    private Map<String, Object> conditionDetails;
 }

@@ -12,6 +12,7 @@ import com.backend.api.model.IssueEquipmentRequest;
 import com.backend.api.model.ReservationArchiveResponse;
 import com.backend.api.model.ReservationPage;
 import com.backend.api.model.ReservationResponse;
+import com.backend.api.model.RejectReservationRequest;
 import com.backend.api.model.ReservationStatus;
 import com.backend.api.model.ReturnEquipmentRequest;
 import com.backend.services.ReservationService;
@@ -47,8 +48,15 @@ public class ReservationController implements ReservationsApi {
     }
 
     @Override
-    public ResponseEntity<ReservationResponse> rejectReservation(Long id) {
-        return ResponseEntity.ok(reservationService.rejectReservation(id));
+    public ResponseEntity<ReservationResponse> rejectReservation(Long id,
+            @Valid RejectReservationRequest rejectReservationRequest) {
+        String reason = rejectReservationRequest != null ? rejectReservationRequest.getReason() : null;
+        return ResponseEntity.ok(reservationService.rejectReservation(id, reason));
+    }
+
+    @Override
+    public ResponseEntity<List<ReservationArchiveResponse>> listMyArchivedReservations() {
+        return ResponseEntity.ok(reservationService.listMyArchivedReservations());
     }
 
     @Override
@@ -66,11 +74,6 @@ public class ReservationController implements ReservationsApi {
     @Override
     public ResponseEntity<ReservationResponse> getReservation(Long id) {
         return ResponseEntity.ok(reservationService.getReservation(id));
-    }
-
-    @Override
-    public ResponseEntity<List<ReservationArchiveResponse>> getReservationHistory(Long id) {
-        return ResponseEntity.ok(reservationService.getReservationArchive(id));
     }
 
     @Override

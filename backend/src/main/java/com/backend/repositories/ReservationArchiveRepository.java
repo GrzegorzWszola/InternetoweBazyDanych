@@ -11,4 +11,5 @@ import com.backend.entities.ReservationArchive;
 public interface ReservationArchiveRepository extends JpaRepository<ReservationArchive, Long> {
     List<ReservationArchive> findByUserId(Long userId);
     List<ReservationArchive> findByItemId(Long itemId);
+    boolean existsByItemId(Long itemId);
 }

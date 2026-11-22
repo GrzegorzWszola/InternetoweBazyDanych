@@ -1,4 +1,4 @@
-import type { AuthResponse, Equipment, Reservation, AvailabilityResponse, User } from './types';
+import type { AuthResponse, Equipment, Reservation, ReservationArchive, AvailabilityResponse, BookedPeriod, Category, Department, EquipmentItemPayload, EquipmentPayload, HazardClass, HistoryEntry, OverdueEntry, User, ItemCondition } from './types';
 
 const envUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 const API_BASE = envUrl
@@ -80,22 +80,57 @@ export const api = {
     }),
 
   // Equipment
-  listEquipment: (params?: { page?: number; size?: number; q?: string }) => {
+  listEquipment: (params?: { page?: number; size?: number; q?: string; categoryId?: number }) => {
     const query = new URLSearchParams();
     if (params?.page !== undefined) query.set('page', params.page.toString());
     if (params?.size !== undefined) query.set('size', params.size.toString());
     if (params?.q) query.set('q', params.q);
+    if (params?.categoryId) query.set('categoryId', params.categoryId.toString());
     const qs = query.toString();
     return request<{ content: Equipment[]; totalElements: number; totalPages: number }>(
       `/equipment${qs ? `?${qs}` : ''}`
     );
   },
 
+  listBookedPeriods: (id: number, from?: string, to?: string) => {
+    const query = new URLSearchParams();
+    if (from) query.set('from', from);
+    if (to) query.set('to', to);
+    const qs = query.toString();
+    return request<BookedPeriod[]>(`/equipment/${id}/booked-periods${qs ? `?${qs}` : ''}`);
+  },
+
+  listCategories: () => request<Category[]>('/categories'),
+  listDepartments: () => request<Department[]>('/departments'),
+  listHazardClasses: () => request<HazardClass[]>('/hazard-classes'),
+
+  // Admin: overdue returns report (F11); asOf = day the report is computed for (default today)
+  getOverdueReport: (asOf?: string) =>
+    request<OverdueEntry[]>(`/reports/overdue${asOf ? `?asOf=${asOf}` : ''}`),
+
+  // Admin: equipment and categories (F8)
+  createEquipment: (data: EquipmentPayload) =>
+    request<Equipment>('/equipment', { method: 'POST', body: JSON.stringify(data) }),
+  updateEquipment: (id: number, data: EquipmentPayload) =>
+    request<Equipment>(`/equipment/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteEquipment: (id: number) => request<void>(`/equipment/${id}`, { method: 'DELETE' }),
+  createEquipmentItem: (data: EquipmentItemPayload) =>
+    request<Equipment>('/equipment-items', { method: 'POST', body: JSON.stringify(data) }),
+  createCategory: (name: string) =>
+    request<Category>('/categories', { method: 'POST', body: JSON.stringify({ name }) }),
+  updateCategory: (id: number, name: string) =>
+    request<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  deleteCategory: (id: number) => request<void>(`/categories/${id}`, { method: 'DELETE' }),
+
+  // Full history (reservation + reservation_archive), ADMIN
+  getEquipmentHistory: (id: number) => request<HistoryEntry[]>(`/equipment/${id}/history`),
+  getUserHistory: (id: number) => request<HistoryEntry[]>(`/users/${id}/history`),
+
   checkAvailability: (id: number, from: string, to: string) =>
     request<AvailabilityResponse>(`/equipment/${id}/availability?from=${from}&to=${to}`),
 
   // Reservations
-  createReservation: (data: { itemId: number; startDate: string; endDate: string }) =>
+  createReservation: (data: { itemId: number; startDate: string; endDate: string; longTerm?: boolean; purpose?: string }) =>
     request<Reservation>('/reservations', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -121,10 +156,13 @@ export const api = {
       method: 'PATCH',
     }),
 
-  rejectReservation: (id: number) =>
+  rejectReservation: (id: number, reason?: string) =>
     request<Reservation>(`/reservations/${id}/reject`, {
       method: 'PATCH',
+      body: JSON.stringify({ reason }),
     }),
+
+  listMyArchive: () => request<ReservationArchive[]>('/reservations/my/archive'),
 
   issueEquipment: (id: number, issueNote?: string) =>
     request<Reservation>(`/reservations/${id}/issue`, {
@@ -132,10 +170,13 @@ export const api = {
       body: JSON.stringify({ issueNote }),
     }),
 
-  returnEquipment: (id: number, returnNote?: string) =>
+  returnEquipment: (
+    id: number,
+    data: { returnNote?: string; condition?: ItemCondition; conditionDetails?: Record<string, string> }
+  ) =>
     request<Reservation>(`/reservations/${id}/return`, {
       method: 'PATCH',
-      body: JSON.stringify({ returnNote }),
+      body: JSON.stringify(data),
     }),
 
   // Users Management (Admin)

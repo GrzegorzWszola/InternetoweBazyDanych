@@ -19,12 +19,14 @@ tags:
     description: Hazard classes and required safety levels (F8)
   - name: Equipment
     description: Equipment catalog, attributes, and availability (F2, F3, F8)
+  - name: EquipmentModels
+    description: Equipment models (specification) and physical units (F8)
   - name: Reservations
     description: Lending requests, status history, issuing and returning equipment (F4-F7)
   - name: Users
     description: User management and clearance levels (F8)
   - name: Reports
-    description: Reports (F9)
+    description: Reports (F11)
 
 security:
   - bearerAuth: []
@@ -580,12 +582,157 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/equipment/{id}/booked-periods:
+    get:
+      tags: [Equipment]
+      operationId: listBookedPeriods
+      summary: Periods in which a unit is already booked, for the availability calendar (F3)
+      description: >-
+        Returns active reservations (PENDING, APPROVED, ISSUED) of the unit overlapping the given range,
+        sorted by start date. No user data is exposed. Defaults: from = today, to = from + 180 days.
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Booked periods
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookedPeriod'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/equipment/{id}/condition:
+    patch:
+      tags: [Equipment]
+      operationId: updateEquipmentCondition
+      summary: Update the current physical condition of a unit (F8, ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentConditionRequest'
+      responses:
+        '200':
+          description: Condition updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/equipment/{id}/history:
+    get:
+      tags: [Equipment]
+      operationId: getEquipmentHistory
+      summary: Full lending history of a unit, newest first (C5, ADMIN)
+      description: >-
+        Joins reservation (requests in progress and completed loans, with issue/return notes)
+        and reservation_archive (rejected and cancelled requests).
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: History entries of this unit
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ----------------------------------------------- Equipment models / items
+  /api/equipment-models:
+    get:
+      tags: [EquipmentModels]
+      operationId: listEquipmentModels
+      summary: List equipment models with their specification (F2, F8)
+      security: []
+      responses:
+        '200':
+          description: List of models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EquipmentModelResponse'
+
+  /api/equipment-items:
+    post:
+      tags: [EquipmentModels]
+      operationId: createEquipmentItem
+      summary: Add a physical unit to an existing model (F8, ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentItemRequest'
+      responses:
+        '201':
+          description: Unit added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Serial or inventory number already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   # --------------------------------------------------------- Reservations
   /api/reservations:
     post:
       tags: [Reservations]
       operationId: createReservation
-      summary: Submit a lending request (F4, USER)
+      summary: Submit a lending request (F4, F9, F10, USER)
+      description: >-
+        A standard request may last at most 14 days. A long-term request (longTerm = true, F10) may last
+        at most 180 days, requires a purpose and clearance level ADVANCED or higher (employee).
+        Specialist equipment (F9) requires the clearance level of its hazard class.
       requestBody:
         required: true
         content:
@@ -654,6 +801,23 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/reservations/my/archive:
+    get:
+      tags: [Reservations]
+      operationId: listMyArchivedReservations
+      summary: Own rejected and cancelled requests with the reason (F5, F6, USER)
+      responses:
+        '200':
+          description: Archived requests of the current user, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReservationArchiveResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/reservations/{id}:
     get:
       tags: [Reservations]
@@ -668,29 +832,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReservationResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /api/reservations/{id}/history:
-    get:
-      tags: [Reservations]
-      operationId: getReservationHistory
-      summary: Get status audit history for a reservation
-      parameters:
-        - $ref: '#/components/parameters/IdPath'
-      responses:
-        '200':
-          description: Reservation status change history
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ReservationArchiveResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -751,6 +892,12 @@ paths:
       summary: Reject a request, PENDING -> REJECTED (F6, ADMIN)
       parameters:
         - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectReservationRequest'
       responses:
         '200':
           description: Request rejected
@@ -869,6 +1016,32 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/users/{id}/history:
+    get:
+      tags: [Users]
+      operationId: getUserHistory
+      summary: Full lending history of a user, newest first (C5, ADMIN)
+      description: >-
+        Joins reservation (requests in progress and completed loans) and reservation_archive
+        (rejected and cancelled requests) of the given user.
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: History entries of this user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/users/{id}/role:
     patch:
       tags: [Users]
@@ -932,7 +1105,19 @@ paths:
     get:
       tags: [Reports]
       operationId: getOverdueReport
-      summary: Overdue lending report, status ISSUED with end_date in the past (F9, ADMIN)
+      summary: Overdue returns report - status ISSUED and end_date before the given day (F11, ADMIN)
+      description: >-
+        Loans that were issued and not returned although their end date has passed. asOf (default today)
+        lets the admin check the state on another day, e.g. which current loans will be overdue next week.
+        Sorted by days overdue, longest first.
+      parameters:
+        - name: asOf
+          in: query
+          required: false
+          description: Day the report is computed for (default - today)
+          schema:
+            type: string
+            format: date
       responses:
         '200':
           description: List of overdue loans
@@ -1028,7 +1213,15 @@ components:
       enum: [BASIC, ADVANCED, SPECIALIST]
     EquipmentStatus:
       type: string
+      description: >-
+        Technical availability of a unit, set only by an admin: AVAILABLE - can be lent,
+        IN_SERVICE - under maintenance or repair, RETIRED - withdrawn. Whether a unit is booked
+        in a given period follows only from reservation dates, not from this status.
       enum: [AVAILABLE, IN_SERVICE, RETIRED]
+    ItemCondition:
+      type: string
+      description: Current physical condition of a unit
+      enum: [NEW, GOOD, WORN, DAMAGED]
     ArchiveReason:
       type: string
       enum: [CANCELLED, REJECTED]
@@ -1281,6 +1474,12 @@ components:
           maxLength: 100
         status:
           $ref: '#/components/schemas/EquipmentStatus'
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        conditionDetails:
+          type: object
+          additionalProperties: true
+          description: Wear details of this unit, e.g. scratches, battery health (JSON)
     EquipmentItemResponse:
       type: object
       properties:
@@ -1317,10 +1516,20 @@ components:
         inventoryNumber:
           type: string
           maxLength: 100
+        serialNumber:
+          type: string
+          maxLength: 100
+          description: Manufacturer serial number; defaults to the inventory number when omitted
         description:
           type: string
         status:
           $ref: '#/components/schemas/EquipmentStatus'
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        conditionDetails:
+          type: object
+          additionalProperties: true
+          description: Wear details of this unit, e.g. scratches, battery health (JSON)
         specs:
           type: object
           additionalProperties: true
@@ -1346,18 +1555,42 @@ components:
           format: int64
         hazardClassName:
           type: string
+        hazardRequiredLevel:
+          $ref: '#/components/schemas/ClearanceLevel'
+          description: Clearance level required to borrow this unit (F9); absent when the model has no hazard class
+        modelId:
+          type: integer
+          format: int64
         name:
           type: string
         inventoryNumber:
+          type: string
+        serialNumber:
           type: string
         description:
           type: string
         status:
           $ref: '#/components/schemas/EquipmentStatus'
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        conditionDetails:
+          type: object
+          additionalProperties: true
+          description: Wear details of this unit, e.g. scratches, battery health (JSON)
         specs:
           type: object
           additionalProperties: true
-          description: Flexible technical parameters (JSON)
+          description: Technical specification of the model (JSON)
+    EquipmentConditionRequest:
+      type: object
+      required: [condition]
+      properties:
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        conditionDetails:
+          type: object
+          additionalProperties: true
+          description: Wear details of this unit, e.g. scratches, battery health (JSON)
     EquipmentPage:
       type: object
       properties:
@@ -1394,6 +1627,18 @@ components:
           nullable: true
           description: Reason for unavailability, e.g. date overlap or equipment in service
 
+    BookedPeriod:
+      type: object
+      properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+
     # ---- reservations
     CreateReservationRequest:
       type: object
@@ -1408,6 +1653,22 @@ components:
         endDate:
           type: string
           format: date
+        longTerm:
+          type: boolean
+          default: false
+          description: F10 long-term (semester / grant) reservation, employees only
+        purpose:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: Required for a long-term reservation, e.g. course or grant number
+    RejectReservationRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Reason shown to the user, e.g. equipment needed for classes in that period
     IssueEquipmentRequest:
       type: object
       properties:
@@ -1420,6 +1681,12 @@ components:
         returnNote:
           type: string
           description: Note about the equipment condition when returned
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        conditionDetails:
+          type: object
+          additionalProperties: true
+          description: Updated wear details of the unit after return, e.g. scratches, battery health (JSON)
     ReservationResponse:
       type: object
       properties:
@@ -1465,6 +1732,13 @@ components:
         returnNote:
           type: string
           nullable: true
+        longTerm:
+          type: boolean
+          description: F10 long-term (semester / grant) reservation
+        purpose:
+          type: string
+          nullable: true
+          description: Justification of a long-term reservation (course, grant number)
     ReservationArchiveResponse:
       type: object
       properties:
@@ -1503,6 +1777,83 @@ components:
         reason:
           type: string
           nullable: true
+        longTerm:
+          type: boolean
+          description: F10 long-term (semester / grant) reservation
+        purpose:
+          type: string
+          nullable: true
+          description: Justification of a long-term reservation (course, grant number)
+
+    HistoryStatus:
+      type: string
+      description: Reservation status, or the final status of an archived request
+      enum: [PENDING, APPROVED, ISSUED, RETURNED, REJECTED, CANCELLED]
+
+    HistoryEntry:
+      type: object
+      description: >-
+        One request in a unit's or user's history. archived = false - row of reservation
+        (in progress or returned); archived = true - row of reservation_archive (rejected or cancelled).
+      properties:
+        requestId:
+          type: integer
+          format: int64
+          description: Reservation id (for archived entries - the original reservation id)
+        archived:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/HistoryStatus'
+        userId:
+          type: integer
+          format: int64
+        userName:
+          type: string
+        itemId:
+          type: integer
+          format: int64
+        modelName:
+          type: string
+        inventoryNumber:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+        issuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        returnedAt:
+          type: string
+          format: date-time
+          nullable: true
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        issueNote:
+          type: string
+          nullable: true
+        returnNote:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+          description: Reason of rejection or cancellation
+        longTerm:
+          type: boolean
+          description: F10 long-term (semester / grant) reservation
+        purpose:
+          type: string
+          nullable: true
+          description: Justification of a long-term reservation (course, grant number)
 
     ReservationPage:
       type: object
@@ -1542,3 +1893,18 @@ components:
           format: date
         daysOverdue:
           type: integer
+        userId:
+          type: integer
+          format: int64
+        itemId:
+          type: integer
+          format: int64
+        startDate:
+          type: string
+          format: date
+        issuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        longTerm:
+          type: boolean
