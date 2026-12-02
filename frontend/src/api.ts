@@ -1,9 +1,6 @@
 import type { AuthResponse, Equipment, Reservation, ReservationArchive, AvailabilityResponse, BookedPeriod, Category, Department, EquipmentItemPayload, EquipmentPayload, HazardClass, HistoryEntry, OverdueEntry, User, ItemCondition } from './types';
 
-const envUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
-const API_BASE = envUrl
-  ? (envUrl.endsWith('/api') ? envUrl : `${envUrl}/api`)
-  : 'http://localhost:8080/api';
+const API_BASE = '/api';
 
 export function getToken(): string | null {
   return localStorage.getItem('token');

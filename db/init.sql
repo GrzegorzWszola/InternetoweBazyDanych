@@ -165,3 +165,79 @@ INSERT INTO reservation (user_id, item_id, start_date, end_date, status, created
 INSERT INTO reservation (user_id, item_id, start_date, end_date, status, created_at, issued_at, issue_note) VALUES
     (3, 2, CURRENT_DATE - 2, CURRENT_DATE + 3, 'ISSUED',
         CURRENT_TIMESTAMP - INTERVAL '4 days', CURRENT_TIMESTAMP - INTERVAL '2 days', 'Wydano z torba');
+
+INSERT INTO equipment_model (category_id, department_id, hazard_class_id, name, description, is_consumable, specs) VALUES
+    -- Laptops
+    (1, 1, NULL, 'Lenovo ThinkPad T14 Gen 4', 'Business laptop for students and staff', FALSE,
+        '{"ram": "16GB", "cpu": "AMD Ryzen 7 PRO 7840U", "storage": "512GB SSD"}'),
+    (1, 1, NULL, 'Apple MacBook Pro 14 M3', 'Laptop for video editing and mobile development', FALSE,
+        '{"ram": "18GB", "cpu": "Apple M3 Pro", "storage": "512GB SSD"}'),
+    (1, 1, NULL, 'HP ZBook Fury 16 G10', 'Mobile workstation for simulations and machine learning', FALSE,
+        '{"ram": "64GB", "cpu": "Intel i9-13950HX", "gpu": "NVIDIA RTX 3500 Ada", "storage": "2TB SSD"}'),
+    -- Cameras
+    (2, 1, NULL, 'Canon EOS R6 Mark II', 'Full-frame mirrorless camera', FALSE,
+        '{"sensor": "24.2MP full frame", "video": "4K 60fps", "mount": "RF"}'),
+    (2, 1, NULL, 'Sony Alpha A7 IV', 'Hybrid full-frame camera for photo and video', FALSE,
+        '{"sensor": "33MP full frame", "video": "4K 60fps", "mount": "E"}'),
+    -- Projectors
+    (3, 1, NULL, 'Epson EB-L200F', 'Laser projector for lecture halls', FALSE,
+        '{"brightness": "4500 lm", "resolution": "1920x1080", "light_source": "laser"}'),
+    (3, 1, NULL, 'BenQ MH733', 'Portable projector for seminars', FALSE,
+        '{"brightness": "4000 lm", "resolution": "1920x1080", "light_source": "lamp"}'),
+    -- Lab instruments
+    (4, 2, NULL, 'Rigol DS1054Z Oscilloscope', '4-channel digital oscilloscope for electronics labs', FALSE,
+        '{"bandwidth": "50MHz", "channels": 4, "sample_rate": "1GSa/s"}'),
+    (4, 2, NULL, 'Fluke 87V Multimeter', 'Industrial true-RMS digital multimeter', FALSE,
+        '{"type": "true RMS", "max_voltage": "1000V", "max_current": "10A"}'),
+    (4, 2, 1, 'Diode Laser 405nm 100mW', 'Violet diode laser for fluorescence and optics experiments', FALSE,
+        '{"wavelength": "405nm", "power": "100mW", "beam_diameter": "2mm"}'),
+    (4, 2, 1, 'Nd:YAG Laser 1064nm', 'Pulsed solid-state laser for spectroscopy', FALSE,
+        '{"wavelength": "1064nm", "pulse_energy": "50mJ", "repetition_rate": "10Hz"}'),
+    (4, 2, 2, 'High Voltage Probe 40 kV', 'Passive probe for measuring high voltage', FALSE,
+        '{"max_voltage": "40kV", "division_ratio": "1000:1", "bandwidth": "75MHz"}');
+
+-- items: number of units per model; serial/inventory numbers are generated,
+-- condition and status are varied so the data covers all cases
+WITH src AS (
+    SELECT m.id AS model_id, v.prefix, g.n
+    FROM (VALUES
+        ('Lenovo ThinkPad T14 Gen 4',      'LNV-T14',      3),
+        ('Apple MacBook Pro 14 M3',        'MBP14',        2),
+        ('HP ZBook Fury 16 G10',           'ZBK16',        2),
+        ('Canon EOS R6 Mark II',           'CAN-R6M2',     3),
+        ('Sony Alpha A7 IV',               'SNY-A7IV',     2),
+        ('Epson EB-L200F',                 'EPS-L200F',    2),
+        ('BenQ MH733',                     'BNQ-MH733',    2),
+        ('Rigol DS1054Z Oscilloscope',     'RGL-DS1054Z',  3),
+        ('Fluke 87V Multimeter',           'FLK-87V',      3),
+        ('Diode Laser 405nm 100mW',        'DLS-405',      2),
+        ('Nd:YAG Laser 1064nm',            'NDY-1064',     2),
+        ('High Voltage Probe 40 kV',       'HVP-40K',      2)
+    ) AS v(model_name, prefix, cnt)
+    JOIN equipment_model m ON m.name = v.model_name
+    CROSS JOIN LATERAL generate_series(1, v.cnt) AS g(n)
+),
+numbered AS (
+    SELECT model_id, prefix, n,
+           row_number() OVER (ORDER BY model_id, n) AS rn,
+           CASE (model_id + n) % 5
+               WHEN 0 THEN 'DAMAGED'
+               WHEN 1 THEN 'NEW'
+               WHEN 4 THEN 'WORN'
+               ELSE 'GOOD'
+           END AS cond
+    FROM src
+)
+INSERT INTO equipment_item (model_id, serial_number, inventory_number, status, condition, condition_details)
+SELECT model_id,
+       'SN-' || prefix || '-' || lpad(n::text, 3, '0'),
+       'INV-2025-' || lpad(rn::text, 4, '0'),
+       CASE WHEN cond = 'DAMAGED' THEN 'IN_SERVICE' ELSE 'AVAILABLE' END,
+       cond,
+       CASE cond
+           WHEN 'NEW'     THEN '{"obudowa": "bez uszkodzen", "uwagi": "fabrycznie nowy"}'::jsonb
+           WHEN 'GOOD'    THEN '{"obudowa": "drobne slady uzytkowania", "uwagi": "pelna sprawnosc"}'::jsonb
+           WHEN 'WORN'    THEN '{"obudowa": "widoczne otarcia", "uwagi": "sprawny, wymaga kontroli"}'::jsonb
+           ELSE                '{"obudowa": "uszkodzona", "uwagi": "oczekuje na serwis"}'::jsonb
+       END
+FROM numbered;
